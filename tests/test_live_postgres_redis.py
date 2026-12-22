@@ -151,17 +151,27 @@ async def test_live_postgres_for_update_skip_locked_and_capacity_concurrency() -
             active, cap = r_row.one()
             assert active == 1 and active <= cap
 
-        # Verify worker-restart offer expiry recovery + duplicate outbox prevention
+        # Verify worker-restart offer expiry recovery using a fresh order_c
         async with factory() as seed2:
+            order_c = Order(
+                customer_id=cust.id,
+                restaurant_id=rest.id,
+                status=OrderStatus.READY,
+                payment_status=PaymentStatus.CAPTURED,
+                total=150,
+                delivery_address="C",
+                delivery_latitude=12.97,
+                delivery_longitude=77.59,
+            )
+            seed2.add(order_c)
+            await seed2.flush()
             expired_offer = RiderOffer(
-                order_id=order_b.id,
+                order_id=order_c.id,
                 rider_id=rid,
                 status=OfferStatus.PENDING,
                 expires_at=utc_now() - timedelta(seconds=10),
             )
             seed2.add(expired_offer)
-            # Clear order_b rider just in case & ensure READY
-            await seed2.execute(text("UPDATE orders SET status='READY', rider_id=NULL WHERE id = :id"), {"id": order_b.id})
             await seed2.commit()
             exp_id = expired_offer.id
 
