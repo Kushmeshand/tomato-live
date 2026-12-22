@@ -188,23 +188,35 @@ python -m scripts.simulate_delivery --orders 200 --riders 100 --restaurants 10 -
 
 Measured locally in **embedded SQLite + FakeRedis mode**: `200/200` orders completed, `0` unassigned, `0` capacity violations, `0` duplicate assignments, `22` rejected offers retried, `p50=31.01 ms`, `p95=57.2 ms`, `max=96.55 ms`, elapsed `37.16s`. Run with `--base-url` against deployed PostgreSQL + Redis for real distributed throughput measurement.
 
-## 16. Deployment Information (Render)
+## 16. Deployment Information (₹0-Cost Render Free Tier)
 
-[render.yaml](render.yaml) defines separate managed services:
-1. `tomato-live-db` (PostgreSQL 16)
-2. `tomato-live-redis` (Redis-compatible Key Value)
-3. `tomato-live-api` (FastAPI web service, auto-runs `alembic upgrade head`, health check `/health`)
-4. `tomato-live-worker` (independent ARQ worker running `arq app.workers.dispatch_worker.WorkerSettings`)
+[render.yaml](render.yaml) uses **only free-tier Render resources** (no paid Background Worker instance, no card required):
+1. `tomato-live-db` — Free PostgreSQL 16
+2. `tomato-live-redis` — Free Key Value (Redis-compatible, `maxmemoryPolicy: noeviction` so queued ARQ dispatch jobs are not evicted)
+3. `tomato-live-api` — Free Docker Web Service running **both** FastAPI (Uvicorn on `${PORT:-10000}`) and the ARQ background dispatch worker (`arq app.workers.dispatch_worker.WorkerSettings`) as separate supervised processes via [start_render_free.py](scripts/start_render_free.py).
+
+How [start_render_free.py](scripts/start_render_free.py) works:
+- Runs `alembic upgrade head` first (aborts startup cleanly if migrations fail).
+- Launches both ARQ worker and Uvicorn sharing the exact same `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET_KEY`, and `PAYMENT_WEBHOOK_SECRET`.
+- Logs failures loudly and shuts down the sibling process cleanly if either crashes — **never** silently restarts a broken process.
+- Handles `SIGTERM`/`SIGINT` cleanly for Render deploys/sleep/restarts.
+- Uses conservative `DB_POOL_SIZE=5` / `DB_MAX_OVERFLOW=5` so both processes share Free PostgreSQL connections safely.
 
 **After evaluation**: change `ENABLE_EVAL_ENDPOINTS` to `false` in the Render dashboard and redeploy.
 
+*(For multi-service production/local Docker Compose, `docker-compose.yml` keeps `api` and `worker` in separate containers.)*
+
 ## 17. Known Limitations
 
+- **Render Free Tier Limitations**:
+  - Free Web Services **spin down after ~15 minutes of inactivity**; the first request triggers a ~30–60s cold start, and **ARQ background crons (`publish_outbox_events`, `sweep_expired_offers`, `cleanup_stale_riders`) pause while the container is asleep**. Any pending outbox events remain safely persisted in PostgreSQL and are picked up automatically when the service wakes.
+  - Free PostgreSQL databases **expire 30 days after creation** unless upgraded.
+  - Free Key Value (Redis) instances are **ephemeral (no disk persistence)** — live GPS cache and Pub/Sub state reset on restart, while authoritative orders/offers/outbox survive in PostgreSQL.
+  - Running API + ARQ worker in one Free container shares 512 MB RAM and CPU (fine for evaluation/demos; separate worker service is recommended for heavy production traffic).
 - Docker is not installed on the local Windows dev machine, so live multi-container PostgreSQL/Redis verification runs via GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 - ETA uses a Haversine straight-line baseline with a `1.3×` heuristic detour factor rather than live road routing/traffic.
 - Live Gemini API calls require `GEMINI_API_KEY`; without it, deterministic tool-grounded fallback runs automatically.
 - Metrics are in-process per worker (multi-worker deployments should export to Prometheus/OTel).
-- Render free tier web services may cold-start after inactivity; worker requires `starter` plan or always-on host for continuous polling.
 
 ## 18. AI Usage Log
 

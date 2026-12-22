@@ -68,14 +68,16 @@ jobs:
           REDIS_TEST_URL: redis://localhost:6379/0
         run: pytest -v
 
-      - name: Start API & ARQ worker and run live E2E smoke test
+      - name: Start combined API + ARQ supervisor and run live E2E smoke test
         env:
           ENABLE_EVAL_ENDPOINTS: "true"
+          PORT: "8000"
+          RUN_MIGRATIONS_ON_START: "true"
+          DB_POOL_SIZE: "5"
+          DB_MAX_OVERFLOW: "5"
         run: |
-          uvicorn app.main:app --host 0.0.0.0 --port 8000 &
-          API_PID=$!
-          arq app.workers.dispatch_worker.WorkerSettings &
-          WORKER_PID=$!
+          python -m scripts.start_render_free &
+          SUP_PID=$!
           for i in $(seq 1 30); do
             if curl -sf http://localhost:8000/health | grep -q '"status":"ok"'; then
               break
@@ -84,4 +86,5 @@ jobs:
           done
           curl -sf http://localhost:8000/health
           python -m scripts.e2e_demo --base-url http://localhost:8000
-          kill $API_PID $WORKER_PID || true
+          kill -TERM $SUP_PID
+          wait $SUP_PID

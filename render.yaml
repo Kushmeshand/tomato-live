@@ -1,7 +1,19 @@
-# Render Blueprint for Tomato Live (India AI Open Round 2)
-# Deploys FastAPI web service, ARQ background worker, PostgreSQL, and Redis as separate services.
+# Render Blueprint for Tomato Live (Rs. 0 Free-Tier Deployment)
+# India AI Open Round 2 — Backend Build Challenge
 #
-# IMPORTANT: After evaluation finishes, set ENABLE_EVAL_ENDPOINTS=false in Render dashboard.
+# Uses ONLY free-tier Render resources (no paid Background Worker instance):
+#   1. Free PostgreSQL 16 (tomato-live-db)
+#   2. Free Key Value / Redis (tomato-live-redis)
+#   3. Free Docker Web Service (tomato-live-api) running BOTH FastAPI (Uvicorn)
+#      and the ARQ background dispatch worker as supervised child processes via
+#      `python -m scripts.start_render_free`.
+#
+# IMPORTANT LIMITATIONS (Free Tier):
+#   - Free Web Services spin down after ~15 min of inactivity; while asleep, HTTP
+#     cold starts take ~30-60s and ARQ background crons pause until next request.
+#   - Free PostgreSQL databases expire 30 days after creation unless upgraded.
+#   - Free Key Value instances are ephemeral (in-memory only; no disk persistence).
+#   - After challenge evaluation finishes, set ENABLE_EVAL_ENDPOINTS=false.
 
 databases:
   - name: tomato-live-db
@@ -15,7 +27,7 @@ services:
     name: tomato-live-redis
     plan: free
     ipAllowList: []
-    maxmemoryPolicy: allkeys-lru
+    maxmemoryPolicy: noeviction
 
   - type: web
     name: tomato-live-api
@@ -23,7 +35,7 @@ services:
     dockerfilePath: ./Dockerfile
     plan: free
     healthCheckPath: /health
-    dockerCommand: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"
+    dockerCommand: python -m scripts.start_render_free
     envVars:
       - key: APP_ENV
         value: production
@@ -41,36 +53,15 @@ services:
         value: "true"
       - key: METRICS_ENABLED
         value: "true"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: tomato-live-db
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: tomato-live-redis
-          property: connectionString
-
-  - type: worker
-    name: tomato-live-worker
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    plan: starter
-    dockerCommand: arq app.workers.dispatch_worker.WorkerSettings
-    envVars:
-      - key: APP_ENV
-        value: production
-      - key: DEBUG
-        value: "false"
-      - key: PAYMENT_WEBHOOK_SECRET
-        value: whsec_aiopen_r2_test
-      - key: JWT_SECRET_KEY
-        fromService:
-          type: web
-          name: tomato-live-api
-          envVarKey: JWT_SECRET_KEY
-      - key: REDIS_ENABLED
+      - key: RUN_MIGRATIONS_ON_START
         value: "true"
+      - key: SUPERVISOR_SHUTDOWN_TIMEOUT_SECONDS
+        value: "15"
+      # Conservative pool size so API + ARQ worker share Free Postgres safely
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
       - key: DATABASE_URL
         fromDatabase:
           name: tomato-live-db
