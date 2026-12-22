@@ -74,44 +74,52 @@ async def create_eval_actors(
     rng = random.Random(batch_id)
 
     # Pre-hash one ephemeral random password once per batch for speed + security.
-    # (No hardcoded production credentials are ever issued.)
     shared_hash = hash_password(f"eval-{uuid4().hex}")
+
+    users: list[User] = []
+    riders: list[Rider] = []
+    restaurants: list[Restaurant] = []
+    customers: list[Customer] = []
 
     rider_actors: list[EvalRiderActor] = []
     restaurant_actors: list[EvalSimpleActor] = []
     customer_actors: list[EvalSimpleActor] = []
     geo_entries: list[tuple[float, float, str]] = []
 
-    # 1. Riders (with realistic coordinate jitter near requested `near` point)
+    # 1. Riders (pre-assigned UUIDs for bulk insert — avoids N sequential flushes)
     for idx in range(payload.riders):
         lat = max(-90.0, min(90.0, payload.near.lat + rng.uniform(-0.015, 0.015)))
         lng = max(-180.0, min(180.0, payload.near.lng + rng.uniform(-0.015, 0.015)))
-        u = User(
-            email=f"eval-rider-{batch_id}-{idx}@eval.tomatolive.local",
-            full_name=f"Eval Rider {idx + 1}",
-            password_hash=shared_hash,
-            role=UserRole.RIDER,
-            is_active=True,
+        user_id = uuid4()
+        rider_id = uuid4()
+        users.append(
+            User(
+                id=user_id,
+                email=f"eval-rider-{batch_id}-{idx}@eval.tomatolive.local",
+                full_name=f"Eval Rider {idx + 1}",
+                password_hash=shared_hash,
+                role=UserRole.RIDER,
+                is_active=True,
+            )
         )
-        db.add(u)
-        await db.flush()
-        rider = Rider(
-            user_id=u.id,
-            capacity=payload.rider_capacity,
-            active_order_count=0,
-            is_online=True,
-            last_seen=now,
-            current_latitude=lat,
-            current_longitude=lng,
-            vehicle_number=f"EV-{idx % 99:02d}-{batch_id[:4].upper()}",
+        riders.append(
+            Rider(
+                id=rider_id,
+                user_id=user_id,
+                capacity=payload.rider_capacity,
+                active_order_count=0,
+                is_online=True,
+                last_seen=now,
+                current_latitude=lat,
+                current_longitude=lng,
+                vehicle_number=f"EV-{idx % 99:02d}-{batch_id[:4].upper()}",
+            )
         )
-        db.add(rider)
-        await db.flush()
-        token, _ = create_access_token(subject=u.id, role=u.role.value)
+        token, _ = create_access_token(subject=user_id, role=UserRole.RIDER.value)
         rider_actors.append(
-            EvalRiderActor(id=rider.id, token=token, capacity=rider.capacity)
+            EvalRiderActor(id=rider_id, token=token, capacity=payload.rider_capacity)
         )
-        geo_entries.append((lng, lat, str(rider.id)))
+        geo_entries.append((lng, lat, str(rider_id)))
 
     # 2. Restaurants (pre-populated with standard valid menu items for immediate ordering)
     default_menu = [
@@ -123,55 +131,69 @@ async def create_eval_actors(
     for idx in range(payload.restaurants):
         lat = max(-90.0, min(90.0, payload.near.lat + rng.uniform(-0.01, 0.01)))
         lng = max(-180.0, min(180.0, payload.near.lng + rng.uniform(-0.01, 0.01)))
-        u = User(
-            email=f"eval-rest-{batch_id}-{idx}@eval.tomatolive.local",
-            full_name=f"Eval Restaurant Owner {idx + 1}",
-            password_hash=shared_hash,
-            role=UserRole.RESTAURANT,
-            is_active=True,
+        user_id = uuid4()
+        rest_id = uuid4()
+        users.append(
+            User(
+                id=user_id,
+                email=f"eval-rest-{batch_id}-{idx}@eval.tomatolive.local",
+                full_name=f"Eval Restaurant Owner {idx + 1}",
+                password_hash=shared_hash,
+                role=UserRole.RESTAURANT,
+                is_active=True,
+            )
         )
-        db.add(u)
-        await db.flush()
-        rest = Restaurant(
-            owner_id=u.id,
-            name=f"Eval Kitchen {batch_id}-{idx + 1}",
-            slug=f"eval-kitchen-{batch_id}-{idx + 1}",
-            address=f"Sector {idx + 1}, Eval Zone",
-            latitude=lat,
-            longitude=lng,
-            is_active=True,
-            menu=default_menu,
+        restaurants.append(
+            Restaurant(
+                id=rest_id,
+                owner_id=user_id,
+                name=f"Eval Kitchen {batch_id}-{idx + 1}",
+                slug=f"eval-kitchen-{batch_id}-{idx + 1}",
+                address=f"Sector {idx + 1}, Eval Zone",
+                latitude=lat,
+                longitude=lng,
+                is_active=True,
+                menu=default_menu,
+            )
         )
-        db.add(rest)
-        await db.flush()
-        token, _ = create_access_token(subject=u.id, role=u.role.value)
-        restaurant_actors.append(EvalSimpleActor(id=rest.id, token=token))
+        token, _ = create_access_token(subject=user_id, role=UserRole.RESTAURANT.value)
+        restaurant_actors.append(EvalSimpleActor(id=rest_id, token=token))
 
     # 3. Customers
     for idx in range(payload.customers):
         lat = max(-90.0, min(90.0, payload.near.lat + rng.uniform(-0.02, 0.02)))
         lng = max(-180.0, min(180.0, payload.near.lng + rng.uniform(-0.02, 0.02)))
-        u = User(
-            email=f"eval-cust-{batch_id}-{idx}@eval.tomatolive.local",
-            full_name=f"Eval Customer {idx + 1}",
-            password_hash=shared_hash,
-            role=UserRole.CUSTOMER,
-            is_active=True,
+        user_id = uuid4()
+        cust_id = uuid4()
+        users.append(
+            User(
+                id=user_id,
+                email=f"eval-cust-{batch_id}-{idx}@eval.tomatolive.local",
+                full_name=f"Eval Customer {idx + 1}",
+                password_hash=shared_hash,
+                role=UserRole.CUSTOMER,
+                is_active=True,
+            )
         )
-        db.add(u)
-        await db.flush()
-        cust = Customer(
-            user_id=u.id,
-            phone=f"+919000{idx:06d}",
-            default_address=f"Eval Address {idx + 1}",
-            default_latitude=lat,
-            default_longitude=lng,
+        customers.append(
+            Customer(
+                id=cust_id,
+                user_id=user_id,
+                phone=f"+919000{idx:06d}",
+                default_address=f"Eval Address {idx + 1}",
+                default_latitude=lat,
+                default_longitude=lng,
+            )
         )
-        db.add(cust)
-        await db.flush()
-        token, _ = create_access_token(subject=u.id, role=u.role.value)
-        customer_actors.append(EvalSimpleActor(id=cust.id, token=token))
+        token, _ = create_access_token(subject=user_id, role=UserRole.CUSTOMER.value)
+        customer_actors.append(EvalSimpleActor(id=cust_id, token=token))
 
+    # Bulk persist parent users first, then dependent actor rows (FK-safe).
+    db.add_all(users)
+    await db.flush()
+    db.add_all(riders)
+    db.add_all(restaurants)
+    db.add_all(customers)
     await db.commit()
 
     # Seed Redis GEO + last_seen heartbeats so riders are immediately dispatchable.

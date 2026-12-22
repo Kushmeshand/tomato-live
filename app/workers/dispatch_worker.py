@@ -17,7 +17,7 @@ from redis.asyncio import Redis
 from app.core.config import settings
 from app.core.metrics import metrics
 from app.core.redis import close_redis, init_redis
-from app.db.session import AsyncSessionLocal
+from app.db.session import AsyncSessionLocal, dispose_engine
 from app.models.enums import OutboxStatus
 from app.models.mixins import utc_now
 from app.repositories.outbox_repository import OutboxRepository
@@ -156,6 +156,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 async def shutdown(ctx: dict[str, Any]) -> None:
     await close_redis()
+    await dispose_engine()
     logger.info("Tomato Live ARQ dispatch worker stopped.")
 
 

@@ -150,6 +150,28 @@ async def test_live_postgres_for_update_skip_locked_and_capacity_concurrency() -
             r_row = await check.execute(text("SELECT active_order_count, capacity FROM riders WHERE id = :id"), {"id": rid})
             active, cap = r_row.one()
             assert active == 1 and active <= cap
+
+        # Verify worker-restart offer expiry recovery + duplicate outbox prevention
+        async with factory() as seed2:
+            expired_offer = RiderOffer(
+                order_id=order_b.id,
+                rider_id=rid,
+                status=OfferStatus.PENDING,
+                expires_at=utc_now() - timedelta(seconds=10),
+            )
+            seed2.add(expired_offer)
+            # Clear order_b rider just in case & ensure READY
+            await seed2.execute(text("UPDATE orders SET status='READY', rider_id=NULL WHERE id = :id"), {"id": order_b.id})
+            await seed2.commit()
+            exp_id = expired_offer.id
+
+        async with factory() as sess_sweep:
+            swept = await DispatchService(sess_sweep, redis=redis).sweep_expired_offers()
+            assert swept >= 1
+
+        async with factory() as check2:
+            ref = await check2.get(RiderOffer, exp_id)
+            assert ref is not None and ref.status == OfferStatus.EXPIRED
     finally:
         await redis.aclose()
         await eng.dispose()

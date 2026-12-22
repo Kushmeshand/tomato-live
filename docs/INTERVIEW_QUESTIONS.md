@@ -264,3 +264,21 @@ Isse unit/integration testing easy hoti hai aur Prompt 2 ke workers/webhooks sam
 
 **Q48. What is the difference between `p50` and `p95` dispatch latency?**  
 **A:** `p50` (median) typical user experience batata hai; `p95` worst-case tail latency (slowest 5% orders) dikhata hai — peak dinner spikes mein tail latency average se zyada important hoti hai!
+
+
+---
+---
+
+# FINAL AUDIT — ADDITIONAL INTERVIEW Q&A
+
+**Q49. What does Render's `x-render-routing: no-deploy` header tell you on a 502 Bad Gateway?**  
+**A:** It means the edge router has zero live healthy deployments registered for that service — the issue is at build/deploy/startup/health-check stage (or never deployed), not a normal runtime exception inside a serving endpoint.
+
+**Q50. Why does `asyncpg` crash with `?sslmode=require` from managed PostgreSQL providers?**  
+**A:** `sslmode` is a `libpq`/`psycopg2` query parameter. `asyncpg` uses `ssl=` instead, throwing `TypeError: connect() got an unexpected keyword argument 'sslmode'` unless normalized.
+
+**Q51. Why must you escape `%` as `%%` when passing `DATABASE_URL` into Alembic's `ConfigParser`?**  
+**A:** Python's `configparser` treats `%` as string interpolation syntax; URL-encoded database passwords like `%2B` or `%3D` crash `alembic upgrade head` before migrations even begin!
+
+**Q52. Why must `GET /health` return HTTP `503` when PostgreSQL is down instead of `200 {"status": "unhealthy"}`?**  
+**A:** Load balancers and platforms (Render/Kubernetes) check the **HTTP status code**, not the JSON body. Returning `200` causes routers to keep sending traffic to a broken container!

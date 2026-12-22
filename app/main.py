@@ -94,10 +94,12 @@ def create_app() -> FastAPI:
         finally:
             correlation_id_var.reset(token)
 
+    # Per Fetch/CORS spec, allow_credentials=True cannot be combined with wildcard "*".
+    allow_credentials = "*" not in settings.CORS_ORIGINS
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=True,
+        allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=["X-Idempotency-Replayed", "X-Request-ID"],

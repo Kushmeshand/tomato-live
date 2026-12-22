@@ -755,3 +755,27 @@ flowchart LR
 - **Partial Unique Index**: Unique constraint applied only to rows matching a `WHERE` filter (e.g., `status = 'ACCEPTED'`).
 - **SKIP LOCKED**: PostgreSQL clause allowing concurrent workers to claim unlocked rows without blocking.
 - **SSE**: Server-Sent Events — one-way HTTP streaming protocol (`text/event-stream`).
+
+
+---
+---
+
+# FINAL AUDIT ADDENDUM — PRODUCTION BUGS CAUGHT & RENDER 502 TROUBLESHOOTING
+
+> **All Phases 1–5 chapters above are preserved unchanged.**
+
+## 44. Real Bugs Caught & Fixed During Final Audit
+
+1. **`asyncpg` crash on external Render PostgreSQL `?sslmode=require`**: Updated `Settings.normalize_database_url()` in `app/core/config.py` to convert `postgres://` / `postgresql://` → `postgresql+asyncpg://` AND rewrite `sslmode=` → `ssl=`.
+2. **Alembic `ConfigParser` crash on `%` in DB password**: Escaped `%` → `%%` in `alembic/env.py` before calling `config.set_main_option("sqlalchemy.url", ...)`.
+3. **CORS Fetch-spec violation**: Fixed `app/main.py` so `allow_credentials=False` whenever `CORS_ORIGINS` contains `"*"`.
+4. **Health check false-positive 200 on dead DB**: Updated `GET /health` in `app/api/routes/health.py` to return HTTP `503` when PostgreSQL is unavailable (keeping HTTP `200` `"degraded"` when only Redis is down).
+5. **ARQ worker missing DB pool cleanup**: Added `await dispose_engine()` to `shutdown()` in `app/workers/dispatch_worker.py`.
+6. **Sequential DB round-trips in `POST /api/eval/actors`**: Switched from per-actor `flush()` loop to bulk `db.add_all()` with pre-assigned UUIDs for fast 100-rider/50-customer/10-restaurant evaluation setup.
+7. **Redis `noeviction` policy on free Key Value**: Changed `render.yaml` from `allkeys-lru` to `noeviction` so queued ARQ dispatch jobs cannot be silently evicted.
+8. **Optional separate paid blueprint**: Added `render.production.yaml` alongside ₹0-cost `render.yaml` (`scripts/start_render_free.py`).
+
+## 45. Diagnosing Render `HTTP 502` with `x-render-routing: no-deploy`
+
+- **Exact meaning**: Render's edge router has **no live succeeded deployment** to route traffic to.
+- **Checklist**: (1) Confirm latest deploy status is **Live** in Render Dashboard → Events/Logs. (2) Verify Docker build succeeded. (3) Check startup logs for `migrations_complete` and `supervisor_ready`. (4) Verify `DATABASE_URL` and `REDIS_URL` are wired properly in the same region. (5) Probe `/health` (`200` = healthy/degraded, `503` = DB down).

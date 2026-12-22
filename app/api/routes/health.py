@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response, status
 
 from app.core.config import settings
 from app.core.redis import check_redis_health
@@ -11,13 +11,14 @@ router = APIRouter(tags=["Health"])
 
 
 @router.get("/health", response_model=HealthResponse, summary="Service health check")
-async def health_check() -> HealthResponse:
+async def health_check(response: Response) -> HealthResponse:
     db_status = await check_db_health()
     redis_status = await check_redis_health()
 
     overall = "ok"
     if db_status != "ok":
         overall = "unhealthy"
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     elif redis_status == "unavailable":
         overall = "degraded"
 

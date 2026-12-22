@@ -19,7 +19,8 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Allow runtime DATABASE_URL / SYNC_DATABASE_URL to override alembic.ini.
-config.set_main_option("sqlalchemy.url", settings.alembic_database_url)
+# Escape '%' so URL-encoded passwords (e.g. %2B, %3D) don't crash ConfigParser interpolation.
+config.set_main_option("sqlalchemy.url", settings.alembic_database_url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

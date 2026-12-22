@@ -204,7 +204,15 @@ How [start_render_free.py](scripts/start_render_free.py) works:
 
 **After evaluation**: change `ENABLE_EVAL_ENDPOINTS` to `false` in the Render dashboard and redeploy.
 
-*(For multi-service production/local Docker Compose, `docker-compose.yml` keeps `api` and `worker` in separate containers.)*
+*(For separate always-on paid API + worker services, use [render.production.yaml](render.production.yaml). For local multi-container Docker Compose, use [docker-compose.yml](docker-compose.yml).)*
+
+### Troubleshooting Render `502` (`x-render-routing: no-deploy`)
+`x-render-routing: no-deploy` means Render's edge router has **no live healthy deployment** for the service yet (not necessarily an app bug). Verify in Render Dashboard:
+1. Open the service **Events / Logs** tab and confirm the latest deploy is **Live** (not Failed, Building, or Canceled).
+2. Confirm the blueprint/service is attached to branch `main` of `Kushmeshand/tomato-live`.
+3. Check build logs for Docker/pip errors and startup logs for `migrations_complete` → `supervisor_ready` (or `alembic` errors if DB is unreachable).
+4. Confirm `DATABASE_URL` and `REDIS_URL` are linked from `tomato-live-db` and `tomato-live-redis` in the same region.
+5. Verify `/health` returns HTTP `200` (`503` indicates PostgreSQL is unreachable).
 
 ## 17. Known Limitations
 

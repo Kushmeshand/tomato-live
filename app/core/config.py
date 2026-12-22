@@ -111,12 +111,20 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
-        """Normalize Render/Heroku postgres:// or postgresql:// URLs to asyncpg."""
+        """Normalize Render/Heroku postgres:// or postgresql:// URLs to asyncpg.
+
+        Also converts libpq's `?sslmode=...` parameter into asyncpg's `?ssl=...`
+        so external Render PostgreSQL connection strings work without TypeError.
+        """
         if isinstance(value, str):
-            if value.startswith("postgres://"):
-                return value.replace("postgres://", "postgresql+asyncpg://", 1)
-            if value.startswith("postgresql://") and "+asyncpg" not in value:
-                return value.replace("postgresql://", "postgresql+asyncpg://", 1)
+            url = value.strip()
+            if url.startswith("postgres://"):
+                url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+            elif url.startswith("postgresql://") and "+asyncpg" not in url:
+                url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+            if "+asyncpg" in url and "sslmode=" in url:
+                url = url.replace("sslmode=", "ssl=")
+            return url
         return value
 
     @field_validator("CORS_ORIGINS", mode="before")
