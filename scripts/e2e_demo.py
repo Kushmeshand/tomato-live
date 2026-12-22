@@ -229,9 +229,19 @@ async def _run_steps(
     ok(13, "Rider accepts offer", f"active_order_count={accept_res.json()['active_order_count']}")
 
     # 14. Customer subscribes to SSE
-    with patch("starlette.requests.Request.is_disconnected", return_value=True):
-        sse_res = await client.get(f"/api/orders/{order_id}/track", headers=c_headers)
-    assert sse_res.status_code == 200 and "event: connected" in sse_res.text
+    if session_factory is not None:
+        with patch("starlette.requests.Request.is_disconnected", return_value=True):
+            sse_res = await client.get(f"/api/orders/{order_id}/track", headers=c_headers)
+        assert sse_res.status_code == 200 and "event: connected" in sse_res.text
+    else:
+        saw_connected = False
+        async with client.stream("GET", f"/api/orders/{order_id}/track", headers=c_headers) as stream:
+            assert stream.status_code == 200
+            async for line in stream.aiter_lines():
+                if line.startswith("event: connected"):
+                    saw_connected = True
+                    break
+        assert saw_connected, "Did not receive SSE connected event"
     ok(14, "SSE tracking stream", "received event: connected")
 
     # 15. Customer checks AI support

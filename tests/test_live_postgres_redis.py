@@ -74,7 +74,12 @@ async def test_live_redis_geo_and_pubsub() -> None:
             event="location_update",
             data={"order_id": order_id, "rider_id": rider_id, "lat": 12.9352, "lng": 77.6245},
         )
-        msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=2.0)
+        msg = None
+        for _ in range(5):
+            candidate = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+            if candidate is not None and candidate.get("type") == "message":
+                msg = candidate
+                break
         assert msg is not None
         assert json.loads(msg["data"])["event"] == "location_update"
         await pubsub.aclose()
