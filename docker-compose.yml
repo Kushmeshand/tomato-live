@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tomato-live-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tomato}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tomato}
+      POSTGRES_DB: ${POSTGRES_DB:-tomato_live}
+    ports:
+      - "5432:5432"
+    volumes:
+      - tomato_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tomato} -d ${POSTGRES_DB:-tomato_live}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: tomato-live-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - tomato_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tomato-live-api
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD:-tomato}@postgres:5432/${POSTGRES_DB:-tomato_live}
+      REDIS_URL: redis://redis:6379/0
+      REDIS_ENABLED: "true"
+      APP_ENV: development
+      DEBUG: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tomato-live-worker
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tomato}:${POSTGRES_PASSWORD:-tomato}@postgres:5432/${POSTGRES_DB:-tomato_live}
+      REDIS_URL: redis://redis:6379/0
+      REDIS_ENABLED: "true"
+      APP_ENV: development
+      DEBUG: "true"
+    command: ["arq", "app.workers.dispatch_worker.WorkerSettings"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+      - ./alembic:/app/alembic
+
+volumes:
+  tomato_pg_data:
+  tomato_redis_data:

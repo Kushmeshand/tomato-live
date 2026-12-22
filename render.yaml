@@ -1,0 +1,82 @@
+# Render Blueprint for Tomato Live (India AI Open Round 2)
+# Deploys FastAPI web service, ARQ background worker, PostgreSQL, and Redis as separate services.
+#
+# IMPORTANT: After evaluation finishes, set ENABLE_EVAL_ENDPOINTS=false in Render dashboard.
+
+databases:
+  - name: tomato-live-db
+    databaseName: tomato_live
+    user: tomato
+    plan: free
+    postgresMajorVersion: "16"
+
+services:
+  - type: keyvalue
+    name: tomato-live-redis
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+
+  - type: web
+    name: tomato-live-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    dockerCommand: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: ENABLE_EVAL_ENDPOINTS
+        value: "true"
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: REDIS_ENABLED
+        value: "true"
+      - key: METRICS_ENABLED
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-live-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-live-redis
+          property: connectionString
+
+  - type: worker
+    name: tomato-live-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    dockerCommand: arq app.workers.dispatch_worker.WorkerSettings
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: JWT_SECRET_KEY
+        fromService:
+          type: web
+          name: tomato-live-api
+          envVarKey: JWT_SECRET_KEY
+      - key: REDIS_ENABLED
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tomato-live-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: tomato-live-redis
+          property: connectionString
